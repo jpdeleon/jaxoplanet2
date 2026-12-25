@@ -8,6 +8,7 @@ from types import MappingProxyType
 from typing import TypeVar
 
 from jaxoplanet2.io._settings_schema import (
+    BASELINES,
     BOOLS,
     EMPTY,
     FALSY,
@@ -78,7 +79,14 @@ class JxSettings:
     # transit posteriors are correlated (e.g. radius_ratio, impact_param): a dense
     # mass matrix needs ~2.6x fewer leapfrog steps than a diagonal one
     nuts_dense_mass: bool = True
-    optimizer: str = "lbfgs"
+
+
+@dataclass(frozen=True)
+class NsSettings:
+    """Nested sampling; None leaves the choice to numpyro/jaxns."""
+
+    nlive: int | None = None
+    tol: float | None = None
 
 
 @dataclass(frozen=True)
@@ -96,6 +104,7 @@ class Settings:
     fit_ttvs: bool
     mcmc: McmcSettings
     jx: JxSettings
+    ns: NsSettings
     ld_law: Mapping[str, str | None]
     ld_space: Mapping[str, str]
     t_exp: Mapping[str, float | None]
@@ -185,6 +194,12 @@ def _check_structure(lists: Mapping[str, tuple[str, ...]]) -> None:
             raise SettingsError(
                 f"companions_{kind} is set but inst_{kind} lists no instruments"
             )
+    both = [i for i in lists["inst_phot"] if i in lists["inst_rv"]]
+    if both:
+        raise SettingsError(
+            f"{', '.join(both)} is in both inst_phot and inst_rv, but <inst>.csv "
+            "holds one kind of data; use two names and two files"
+        )
 
 
 def _check_supported(
@@ -266,12 +281,13 @@ def _build(raw: Mapping[str, str], lists: Mapping[str, tuple[str, ...]]) -> Sett
         fit_ttvs=_typed(raw, "fit_ttvs", _bool, False),
         mcmc=_build_mcmc(raw),
         jx=_build_jx(raw),
+        ns=_build_ns(raw),
         ld_law=MappingProxyType({i: _ld_law(raw, i) for i in inst_all}),
         ld_space=_per_inst(raw, "host_ld_space_", inst_all, str, "q"),
         t_exp=_per_inst(raw, "t_exp_", inst_all, float, None),
         t_exp_n_int=_per_inst(raw, "t_exp_n_int_", inst_all, int, None),
         baseline=MappingProxyType(
-            {(k, i): _typed(raw, f"baseline_{k}_{i}", str, "none") for k, i in kinds}
+            {(k, i): _baseline(raw, f"baseline_{k}_{i}") for k, i in kinds}
         ),
         error=MappingProxyType(
             {(k, i): _typed(raw, f"error_{k}_{i}", str, "sample") for k, i in kinds}
@@ -285,6 +301,12 @@ def _ld_law(raw: Mapping[str, str], inst: str) -> str | None:
     if not value:
         return DEFAULT_LD_LAW
     return None if value.lower() == "none" else value
+
+
+def _baseline(raw: Mapping[str, str], key: str) -> str:
+    # an unknown baseline only gets here with allow_unsupported: it is ignored
+    value = _typed(raw, key, str, "none")
+    return value if value.lower() in BASELINES else "none"
 
 
 def _per_inst(
@@ -322,5 +344,14 @@ def _build_jx(raw: Mapping[str, str]) -> JxSettings:
             raw, "jx_nuts_max_tree_depth", int, d.nuts_max_tree_depth
         ),
         nuts_dense_mass=_typed(raw, "jx_nuts_dense_mass", _bool, d.nuts_dense_mass),
-        optimizer=_typed(raw, "jx_optimizer", str, d.optimizer),
     )
+
+
+def _build_ns(raw: Mapping[str, str]) -> NsSettings:
+    ns = NsSettings(
+        nlive=_typed(raw, "ns_nlive", int, None), tol=_typed(raw, "ns_tol", float, None)
+    )
+    for key, value in (("ns_nlive", ns.nlive), ("ns_tol", ns.tol)):
+        if value is not None and not value > 0:
+            raise SettingsError(f"settings.csv: {key} must be positive")
+    return ns

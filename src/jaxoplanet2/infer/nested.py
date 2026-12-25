@@ -45,12 +45,12 @@ class NestedResult:
 
 def sampler_kwargs(fit: FitDirectory) -> tuple[dict, dict]:
     """(jaxns constructor kwargs, termination kwargs) from settings.csv."""
-    raw = fit.settings.raw
+    ns = fit.settings.ns
     constructor, termination = {}, {}
-    if raw.get("ns_nlive"):
-        constructor["num_live_points"] = int(raw["ns_nlive"])
-    if raw.get("ns_tol"):
-        termination["dlogZ"] = float(raw["ns_tol"])
+    if ns.nlive is not None:
+        constructor["num_live_points"] = ns.nlive
+    if ns.tol is not None:
+        termination["dlogZ"] = ns.tol
     return constructor, termination
 
 

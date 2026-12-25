@@ -60,6 +60,8 @@ def load_star(fit_dir: str | Path) -> Star | None:
     if not path.is_file():
         return None
     lines = [ln.strip() for ln in path.read_text().splitlines() if ln.strip()]
+    if not lines:
+        raise ValueError(f"{PARAMS_STAR_FILE} is empty")
     header = [c.strip() for c in lines[0].lstrip("#").split(",")]
     rows = [ln for ln in lines[1:] if not ln.startswith("#")]
     if not rows:
