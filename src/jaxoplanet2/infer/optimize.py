@@ -175,10 +175,8 @@ def _run_once(obj: Objective, method: str, x0: np.ndarray, maxiter: int | None, 
     if method in GLOBAL_METHODS:
         bounds = obj.x_bounds(clip=True)
         search = getattr(scipy_optimize, method)
-        kwargs = {"seed": seed, "maxiter": maxiter or 1000}
-        if method == "differential_evolution":
-            kwargs["x0"] = np.clip(x0, *np.array(bounds).T)
-        res = search(obj.negative, bounds, **kwargs)
+        x0 = np.clip(x0, *np.array(bounds).T)
+        res = search(obj.negative, bounds, seed=seed, maxiter=maxiter or 1000, x0=x0)
         x0 = res.x
         method = "L-BFGS-B"  # refine the global optimum with gradients
     jac = method in GRADIENT_METHODS
@@ -259,7 +257,8 @@ def optimize(
     t0 = time.perf_counter()
     rng = np.random.default_rng(seed)
     starts = _starts(obj, n_restarts, rng)
-    runs = [_run_once(obj, method, x0, maxiter, seed) for x0 in starts]
+    # one seed per restart, or the global searches would repeat each other
+    runs = [_run_once(obj, method, x0, maxiter, seed + i) for i, x0 in enumerate(starts)]
     best_x, best_lnp, _ = max(runs, key=lambda r: r[1])
     theta = obj.theta(best_x)
     restart_lnprobs = [float(r[1]) for r in runs]
