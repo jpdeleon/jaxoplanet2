@@ -69,7 +69,8 @@ def _transit(k, rsuma, cosi, period, *, f_c, f_s) -> tuple[float, float]:
         b, t14 = transit_from_orbit(
             k, (1 + k) / rsuma, math.acos(cosi), period, ecc=ecc, sin_omega=sin_omega
         )
-    return float(b), float(t14)
+    # cos i < 0 mirrors the transit chord: same light curve and RVs, and b >= 0
+    return abs(float(b)), float(t14)
 
 
 def _round(x: float) -> float:
@@ -87,6 +88,8 @@ def _convert_companion(params: ParamTable, c: str) -> tuple[dict, dict, list[str
     get = {n: _value(params, f"{c}_{n}", d) for n, d in
            (("rr", 0.0), ("period", math.nan), ("f_c", 0.0), ("f_s", 0.0))}  # fmt: skip
     rsuma, cosi = params[f"{c}_rsuma"], params[f"{c}_cosi"]
+    if not rsuma.value > 0:
+        raise ConversionError(f"{c}: rsuma must be positive, got {rsuma.value}")
     b, t14 = _transit(
         get["rr"], rsuma.value, cosi.value, get["period"], f_c=get["f_c"], f_s=get["f_s"]
     )

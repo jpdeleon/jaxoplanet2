@@ -90,3 +90,31 @@ def test_conversion_is_float64_even_with_x64_disabled(fit_dir):
     duration = load_params(fit_dir)["b_duration"].value
 
     assert duration == pytest.approx(from_allesfitter(LEGACY)["b_duration"], rel=1e-12)
+
+
+def test_negative_cosi_converts_to_the_mirrored_transit(fit_dir):
+    path = fit_dir / "params.csv"
+    path.write_text(
+        "#name,value,fit,bounds\nb_rr,0.1,1,uniform 0 0.3\n"
+        "b_rsuma,0.12,1,uniform 0 0.3\nb_cosi,-0.05,1,uniform -0.1 0.1\n"
+        "b_epoch,2459000.3,1,uniform 2459000 2459001\nb_period,4,1,uniform 3 5\n"
+    )
+    result = runner.invoke(app, ["convert-params", str(fit_dir)])
+    assert result.exit_code == 0, result.output
+    # cos i -> -cos i leaves the light curve and the RVs unchanged
+    assert load_params(fit_dir)["b_impact_param"].value == pytest.approx(
+        0.05 * 1.1 / 0.12
+    )
+
+
+def test_non_positive_rsuma_is_an_error(fit_dir):
+    path = fit_dir / "params.csv"
+    path.write_text(
+        "#name,value,fit,bounds\nb_rr,0.1,0,\nb_rsuma,0,0,\nb_cosi,0,0,\n"
+        "b_epoch,2459000.3,0,\nb_period,4,0,\n"
+    )
+    before = path.read_text()
+    result = runner.invoke(app, ["convert-params", str(fit_dir)])
+    assert result.exit_code == 1
+    assert "rsuma" in result.output
+    assert path.read_text() == before

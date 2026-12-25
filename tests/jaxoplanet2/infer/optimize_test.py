@@ -5,8 +5,9 @@ import pytest
 from typer.testing import CliRunner
 
 from jaxoplanet2.cli import app
-from jaxoplanet2.infer.optimize import OptimizeError, optimize
+from jaxoplanet2.infer.optimize import OptimizeError, clip_rounding, optimize
 from jaxoplanet2.io.params import load_params
+from jaxoplanet2.io.priors import Uniform
 from tests.jaxoplanet2.synthetic import TRUTH, make_fit_dir
 
 runner = CliRunner()
@@ -117,3 +118,36 @@ def test_cli_optimize(fit_dir):
     assert result.exit_code == 0, result.output
     assert "accepted" in result.output
     assert (fit_dir / "results" / "initial_guess_tess.pdf").exists()
+
+
+def test_epoch_outside_its_params_csv_bounds_is_rejected(tmp_path):
+    # the reference epoch lies 300 orbits before the data; its prior is tighter
+    # than the drift that the period prior allows over those orbits
+    fit_dir = make_fit_dir(tmp_path / "fit", start=START, shift_epoch=True)
+    epoch = TRUTH["b_time_transit"] - 300 * TRUTH["b_period"]
+    rows = {
+        "b_time_transit": f"{epoch!r},1,uniform {epoch - 1e-3!r} {epoch + 1e-3!r}",
+        "b_period": "3.2,1,uniform 3.199 3.201",
+    }
+    path = fit_dir / "params.csv"
+    lines = [
+        f"{name},{rows[name]},,," if (name := ln.split(",")[0]) in rows else ln
+        for ln in path.read_text().splitlines()
+    ]
+    path.write_text("\n".join(lines) + "\n")
+    before = path.read_text()
+
+    result = optimize(fit_dir, quiet=True, skip_bounds_check=True)
+
+    assert not result.accepted
+    assert "b_time_transit" in result.reject_reason
+    assert "shift_epoch" in result.reject_reason
+    assert path.read_text() == before
+
+
+def test_values_a_rounding_error_past_a_bound_are_clipped():
+    prior = Uniform(0.0, 1.0)
+    assert clip_rounding(-1e-12, prior) == 0.0
+    assert clip_rounding(1.0 + 1e-12, prior) == 1.0
+    assert clip_rounding(0.5, prior) == 0.5
+    assert clip_rounding(1.1, prior) == 1.1  # a real excess is left to the gate

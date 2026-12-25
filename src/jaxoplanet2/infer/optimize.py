@@ -24,7 +24,7 @@ from scipy import optimize as scipy_optimize
 
 from jaxoplanet2._jax import configure_jax
 from jaxoplanet2.fitdir import FitDirectory, load_fit_directory
-from jaxoplanet2.io.params import PARAMS_FILE
+from jaxoplanet2.io.params import PARAMS_FILE, ParamTable, load_params
 from jaxoplanet2.io.priors import LogUniform, Normal, Prior, TruncNormal, Uniform
 from jaxoplanet2.io.writers import backup_params, write_param_values
 from jaxoplanet2.model.numpyro_model import build_model
@@ -36,6 +36,7 @@ GLOBAL_METHODS = ("differential_evolution", "dual_annealing")
 NORMAL_SIGMA_CLIP = 5.0
 BOUND_MARGIN = 1e-4  # fraction of the prior width counted as "on the bound"
 RESTART_JITTER = 0.5  # in units of each parameter's prior scale
+ROUNDING = 1e-6  # fraction of the prior width treated as floating-point noise
 REJECTED = 1e300  # objective value for points with a non-finite posterior
 SAVE_FILE = "optimize_save.json"
 OPTIMIZED_PARAMS_FILE = "params_optimized.csv"
@@ -212,6 +213,35 @@ def _to_params_frame(fit: FitDirectory, obj: Objective, theta: np.ndarray):
     return values
 
 
+def clip_rounding(value: float, prior: Prior | None) -> float:
+    """``value``, moved onto the prior's bound if it is past it by rounding only."""
+    if prior is None or isinstance(prior, Normal):
+        return value
+    lo, hi = prior.support
+    clipped = min(max(value, lo), hi)
+    return clipped if abs(value - clipped) <= ROUNDING * (hi - lo) else value
+
+
+def _outside_file_bounds(params: ParamTable, values: dict[str, float]) -> str:
+    """Why params.csv could not be loaded again with ``values``; empty if it can.
+
+    The optimum obeys the shifted epoch priors, which are wider than those in the
+    file: back at the reference epoch it may fall outside the latter.
+    """
+    outside = [
+        name
+        for name, value in values.items()
+        if (prior := params[name].prior) is not None
+        and not prior.support[0] <= value <= prior.support[1]
+    ]
+    if not outside:
+        return ""
+    return (
+        f"optimum outside the params.csv bounds: {', '.join(outside)}; widen them, "
+        "or give an epoch near the data so that shift_epoch moves it less"
+    )
+
+
 def _gate(
     obj, lnp0, lnp, theta, *, restart_lnprobs, threshold, consistency, check_bounds
 ) -> str:
@@ -263,6 +293,11 @@ def optimize(
     best_x, best_lnp, _ = max(runs, key=lambda r: r[1])
     theta = obj.theta(best_x)
     restart_lnprobs = [float(r[1]) for r in runs]
+    raw = load_params(fit.path)
+    values = {
+        name: clip_rounding(value, raw[name].prior)
+        for name, value in _to_params_frame(fit, obj, theta).items()
+    }
     reject = _gate(
         obj,
         lnp0,
@@ -273,7 +308,7 @@ def optimize(
         consistency=consistency_threshold,
         check_bounds=not skip_bounds_check,
     )
-    values = _to_params_frame(fit, obj, theta)
+    reject = reject or _outside_file_bounds(raw, values)
 
     result = OptimizeResult(
         method=method,
