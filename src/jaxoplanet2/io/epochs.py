@@ -2,7 +2,10 @@
 
 A reference epoch near the data centre decorrelates epoch and period. This is a
 port of allesfitter's ``Basement.change_epoch``, including how it shifts each
-kind of epoch prior by ``N`` periods.
+kind of epoch prior by ``N`` periods, with one deliberate difference: for a
+uniform epoch prior with a normal period prior, allesfitter moves both bounds by
+``N (period + sd)``, so the window drifts off the epoch. Here it moves by
+``N period`` and widens by ``|N| sd`` on each side.
 """
 
 import math
@@ -73,8 +76,8 @@ def shift_prior(
         lo, hi = _shift_uniform_bounds(e.lower, e.upper, n, p.lower, p.upper)
         return TruncNormal(lo, hi, e.mean + n * p.mean, math.hypot(e.sd, n * p.sd))
     if isinstance(e, Uniform) and isinstance(p, (Normal, TruncNormal)):
-        step = n * (period + p.sd)
-        return Uniform(e.lower + step, e.upper + step)
+        step, margin = n * period, abs(n) * p.sd
+        return Uniform(e.lower + step - margin, e.upper + step + margin)
     raise EpochShiftError(
         f"shift_epoch cannot combine a {type(e).__name__} epoch prior with a "
         f"{type(p).__name__} period prior (allesfitter cannot either); "
