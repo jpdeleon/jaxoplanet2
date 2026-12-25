@@ -60,8 +60,12 @@ def write_derived(path: Path, derived: dict[str, Derived]) -> None:
 
 
 def latex_row(label: str, values: np.ndarray, unit: str) -> str:
+    if not np.any(np.isfinite(values)):  # e.g. T23 of a grazing transit
+        return f"{label} & -- & {unit} \\\\"
     med, lo, hi = summarize(values)
-    digits = max(0, 2 - int(np.floor(np.log10(max(min(lo, hi), 1e-300)))))
+    if max(lo, hi) == 0:  # follows from fixed parameters only
+        return f"{label} & ${med:.10g}$ & {unit} \\\\"
+    digits = max(0, 2 - int(np.floor(np.log10(min(lo, hi) or max(lo, hi)))))
     value = f"${med:.{digits}f}_{{-{lo:.{digits}f}}}^{{+{hi:.{digits}f}}}$"
     return f"{label} & {value} & {unit} \\\\"
 
@@ -74,6 +78,29 @@ def write_latex(path, fit, flat, derived) -> None:
     lines.append("% derived parameters")
     lines += [latex_row(d.label, d.values, d.unit) for d in derived.values()]
     path.write_text("\n".join(lines) + "\n")
+
+
+def _check_samples(fit: FitDirectory, samples, meta: dict) -> None:
+    """The samples must describe the fit as params.csv/settings.csv stand now."""
+    changed = set(samples) ^ {p.name for p in fit.params.free}
+    if changed:
+        raise ValueError(
+            "params.csv no longer has the free parameters that were sampled "
+            f"({', '.join(sorted(changed))}); restore it or rerun the fit"
+        )
+    sampled = meta.get("epoch_shifts")
+    if sampled is not None and sampled != dict(fit.epoch_shifts):
+        raise ValueError(
+            f"the samples were drawn with epochs shifted by {sampled} periods, but "
+            f"the fit directory now gives {dict(fit.epoch_shifts)}; restore "
+            "shift_epoch, the epoch/period values and the data, or rerun the fit"
+        )
+
+
+def _with_fixed(fit: FitDirectory, flat: dict[str, np.ndarray]) -> dict:
+    """The draws plus every fixed parameter as a constant array."""
+    n = len(next(iter(flat.values())))
+    return {**{p.name: np.full(n, p.value) for p in fit.params.fixed}, **flat}
 
 
 def _corner(path: Path, fit: FitDirectory, flat: dict[str, np.ndarray]) -> None:
@@ -106,9 +133,12 @@ def posterior_output(
     table = fit.results / f"{sampler}_table.csv"
     if table.exists() and not overwrite:
         raise FileExistsError(f"{table} exists; pass overwrite=True (-o) to redo")
-    samples, _ = load_samples(fit_dir, sampler)
+    samples, meta = load_samples(fit_dir, sampler)
+    _check_samples(fit, samples, meta)
     flat = {name: np.asarray(v).ravel() for name, v in samples.items()}
-    derived = derive(flat, fit.settings, fit.star, seed=fit.settings.jx.seed)
+    derived = derive(
+        _with_fixed(fit, flat), fit.settings, fit.star, seed=fit.settings.jx.seed
+    )
 
     derived_path = fit.results / f"{sampler}_derived_table.csv"
     latex_path = fit.results / f"{sampler}_latex_table.txt"
