@@ -20,11 +20,12 @@ classifiers = [
 dynamic = ["version"]
 dependencies = [
     # upstream jaxoplanet
-    "jax",
+    "jax>=0.8",  # jax.enable_x64
     "jaxlib",
     "equinox",
     # jaxoplanet2 fitter
     "numpy",
+    "scipy",
     "numpyro>=0.21",
     "numpyro-ext",
     "tinygp",
@@ -51,10 +52,11 @@ dev = [
     "gmpy2",
     "astropy"
 ]
-test = ["pytest", "pytest-xdist", "exoplanet-core", "batman-package", "radvel", "orbitize"]
+# orbitize 4 changed what kepler.calc_orbit returns
+test = ["pytest", "pytest-xdist", "exoplanet-core", "batman-package", "radvel", "orbitize<4"]
 test-math = ["mpmath", "gmpy2"]
 # jaxoplanet2: nested sampling (jaxoplanet ns-fit)
-ns = ["jaxns"]
+ns = ["jaxns>=2.6,<3"]  # numpyro's NestedSampler cannot import jaxns 3
 # jaxoplanet2: documentation site (mkdocs build)
 mkdocs = [
     "mkdocs>=1.6,<2",  # 2.0 drops the plugin system this site uses
