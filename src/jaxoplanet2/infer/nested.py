@@ -57,9 +57,10 @@ def sampler_kwargs(fit: FitDirectory) -> tuple[dict, dict]:
 def _nested_sampler():
     try:
         from numpyro.contrib.nested_sampling import NestedSampler
-    except ImportError as e:  # jaxns missing
+    except ImportError as e:  # jaxns missing, or too new for numpyro
         raise NestedError(
-            'nested sampling needs jaxns: pip install "jaxoplanet2[ns]"'
+            'nested sampling needs a compatible jaxns: pip install "jaxoplanet2[ns]" '
+            f"(import failed with: {e})"
         ) from e
     return NestedSampler
 
