@@ -63,3 +63,16 @@ def test_nested_sampling_recovers_the_truth(tmp_path):
     for name in ("b_radius_ratio", "b_time_transit", "b_period"):
         draws = result.samples[name].ravel()
         assert abs(draws.mean() - TRUTH[name]) < 3 * draws.std(), name
+
+
+def test_incompatible_jaxns_reports_the_import_error(monkeypatch):
+    real_import = builtins.__import__
+
+    def fake_import(name, *args, **kwargs):
+        if name == "numpyro.contrib.nested_sampling":
+            raise ImportError("cannot import name 'Model' from 'jaxns'")
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", fake_import)
+    with pytest.raises(nested.NestedError, match="cannot import name 'Model'"):
+        nested._nested_sampler()
