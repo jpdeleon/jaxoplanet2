@@ -3,7 +3,7 @@
 import math
 import warnings
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from types import MappingProxyType
 from typing import TypeVar
@@ -112,6 +112,7 @@ class Settings:
     t_exp_n_int: Mapping[str, int | None]
     baseline: Mapping[tuple[str, str], str]
     error: Mapping[tuple[str, str], str]
+    ld_band: Mapping[str, str] = field(default_factory=lambda: MappingProxyType({}))
 
     @property
     def companions_all(self) -> tuple[str, ...]:
@@ -128,6 +129,15 @@ class Settings:
             for kind, insts in (("flux", self.inst_phot), ("rv", self.inst_rv))
             if inst in insts
         )
+
+    def ld_param_names(self, inst: str) -> tuple[str, ...]:
+        """Names of the limb-darkening parameters used by a photometric instrument."""
+        law = self.ld_law[inst]
+        if law is None:
+            return ()
+        space, band = self.ld_space[inst], self.ld_band.get(inst, inst)
+        indices = (1,) if law == "lin" else (1, 2)
+        return tuple(f"host_ldc_{space}{i}_{band}" for i in indices)
 
 
 def load_settings(fit_dir: str | Path, allow_unsupported: bool = False) -> Settings:
@@ -208,9 +218,10 @@ def _check_supported(
     lists: Mapping[str, tuple[str, ...]],
     allow_unsupported: bool,
 ) -> None:
-    names = {
-        "inst": set(lists["inst_phot"] + lists["inst_rv"]),
-        "comp": set(lists["companions_phot"] + lists["companions_rv"]),
+    groups = {
+        "inst": (set(lists["inst_phot"] + lists["inst_rv"]), "inst_phot/inst_rv"),
+        "phot": (set(lists["inst_phot"]), "inst_phot"),
+        "comp": (set(lists["companions_phot"] + lists["companions_rv"]), "companions"),
     }
     problems: dict[str, str] = {}
     for key, value in raw.items():
@@ -221,10 +232,10 @@ def _check_supported(
         rule, m = found
         if rule.group and rule.kind is Kind.SUPPORTED:
             name = m.group(rule.group)
-            if name not in names[rule.group]:
+            names, listed = groups[rule.group]
+            if name not in names:
                 # allesfitter ignores leftovers for instruments/companions that
                 # are not part of this fit; so do we, but say so.
-                listed = "inst_phot/inst_rv" if rule.group == "inst" else "companions"
                 warnings.warn(
                     f"settings.csv: ignoring '{key}': '{name}' is not in {listed}",
                     UserWarning,
@@ -269,6 +280,8 @@ def _build(raw: Mapping[str, str], lists: Mapping[str, tuple[str, ...]]) -> Sett
     kinds = [("flux", i) for i in lists["inst_phot"]] + [
         ("rv", i) for i in lists["inst_rv"]
     ]
+    ld_law = MappingProxyType({i: _ld_law(raw, i) for i in inst_all})
+    ld_space = _per_inst(raw, "host_ld_space_", inst_all, str.lower, "q")
     return Settings(
         raw=raw,
         **lists,
@@ -283,8 +296,9 @@ def _build(raw: Mapping[str, str], lists: Mapping[str, tuple[str, ...]]) -> Sett
         mcmc=_build_mcmc(raw),
         jx=_build_jx(raw),
         ns=_build_ns(raw),
-        ld_law=MappingProxyType({i: _ld_law(raw, i) for i in inst_all}),
-        ld_space=_per_inst(raw, "host_ld_space_", inst_all, str, "q"),
+        ld_law=ld_law,
+        ld_space=ld_space,
+        ld_band=_ld_bands(raw, lists["inst_phot"], ld_law, ld_space),
         t_exp=_per_inst(raw, "t_exp_", inst_all, float, None),
         t_exp_n_int=_per_inst(raw, "t_exp_n_int_", inst_all, int, None),
         baseline=MappingProxyType(
@@ -301,7 +315,30 @@ def _ld_law(raw: Mapping[str, str], inst: str) -> str | None:
     value = raw.get(f"host_ld_law_{inst}", "")
     if not value:
         return DEFAULT_LD_LAW
-    return None if value.lower() == "none" else value
+    return None if value.lower() == "none" else value.lower()
+
+
+def _ld_bands(
+    raw: Mapping[str, str],
+    insts: tuple[str, ...],
+    laws: Mapping[str, str | None],
+    spaces: Mapping[str, str],
+) -> Mapping[str, str]:
+    bands: dict[str, str] = {}
+    first_by_band: dict[str, str] = {}
+    for inst in insts:
+        key = f"host_ld_band_{inst}"
+        band = _typed(raw, key, str, inst)
+        if "," in band or any(character.isspace() for character in band):
+            raise SettingsError(f"settings.csv: '{key}' must be a single band name")
+        first = first_by_band.setdefault(band, inst)
+        if (laws[inst], spaces[inst]) != (laws[first], spaces[first]):
+            raise SettingsError(
+                f"settings.csv: '{first}' and '{inst}' share limb-darkening band "
+                f"'{band}' and must use the same host_ld_law and host_ld_space"
+            )
+        bands[inst] = band
+    return MappingProxyType(bands)
 
 
 def _baseline(raw: Mapping[str, str], key: str) -> str:

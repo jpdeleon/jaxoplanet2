@@ -75,6 +75,7 @@ RULES: tuple[Rule, ...] = (
     _rule(r"jx_(seed|num_chains|nuts_target_accept|nuts_max_tree_depth)"),
     _rule(r"host_ld_law_(?P<inst>.+)", allowed=EMPTY | {"quad", "lin"}, group="inst"),
     _rule(r"host_ld_space_(?P<inst>.+)", allowed=frozenset({"q", "u"}), group="inst"),
+    _rule(r"host_ld_band_(?P<phot>.+)", group="phot"),
     _rule(r"t_exp_n_int_(?P<inst>.+)", group="inst"),
     _rule(r"t_exp_(?P<inst>.+)", group="inst"),
     _rule(r"baseline_(flux|rv)_.+_against", O, allowed=frozenset({"time"})),

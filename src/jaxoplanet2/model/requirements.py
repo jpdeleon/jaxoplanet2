@@ -67,16 +67,6 @@ def baseline_params(kind: str, inst: str, baseline: str) -> tuple[list, list]:
     )
 
 
-def _ld_params(settings: Settings, inst: str) -> list[str]:
-    law = settings.ld_law[inst]
-    if law is None:
-        return []
-    space = settings.ld_space[inst]
-    if law == "lin":
-        return [f"host_ldc_{space}1_{inst}"]
-    return [f"host_ldc_{space}{n}_{inst}" for n in (1, 2)]
-
-
 def required_params(settings: Settings) -> dict[str, str]:
     """Parameter name -> why it is needed."""
     req: dict[str, str] = {}
@@ -87,8 +77,8 @@ def required_params(settings: Settings) -> dict[str, str]:
         for p in ("time_transit", "period", "K"):
             req[f"{c}_{p}"] = f"RV model of companion {c}"
     for inst in settings.inst_phot:
-        for name in _ld_params(settings, inst):
-            req[name] = f"host_ld_law_{inst}={settings.ld_law[inst]}"
+        for name in settings.ld_param_names(inst):
+            req.setdefault(name, f"host_ld_law_{inst}={settings.ld_law[inst]}")
         req[f"ln_err_flux_{inst}"] = f"error_flux_{inst}=sample"
     for inst in settings.inst_rv:
         req[f"ln_jitter_rv_{inst}"] = f"error_rv_{inst}=sample"

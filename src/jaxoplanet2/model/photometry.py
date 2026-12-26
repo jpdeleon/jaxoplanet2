@@ -30,19 +30,15 @@ def _require(values: Values, key: str, why: str) -> jax.Array:
 
 def ld_coefficients(values: Values, settings: Settings, inst: str) -> jax.Array:
     """Polynomial limb-darkening coefficients ``u`` for jaxoplanet."""
-    law = settings.ld_law[inst]
-    if law is None or law.lower() == "none":
+    names = settings.ld_param_names(inst)
+    if not names:
         return jnp.zeros(0)
-    space = settings.ld_space[inst]
+    law, space = settings.ld_law[inst], settings.ld_space[inst]
     why = f"host_ld_law_{inst}={law}, host_ld_space_{inst}={space}"
-    if law == "lin":
-        return _require(values, f"host_ldc_{space}1_{inst}", why)[None]
-    if space == "u":
-        return jnp.stack(
-            [_require(values, f"host_ldc_u{i}_{inst}", why) for i in (1, 2)]
-        )
-    q1 = _require(values, f"host_ldc_q1_{inst}", why)
-    q2 = _require(values, f"host_ldc_q2_{inst}", why)
+    coefficients = [_require(values, name, why) for name in names]
+    if law == "lin" or space == "u":
+        return jnp.stack(coefficients)
+    q1, q2 = coefficients
     sqrt_q1 = jnp.sqrt(q1)
     return jnp.stack([2.0 * sqrt_q1 * q2, sqrt_q1 * (1.0 - 2.0 * q2)])
 
