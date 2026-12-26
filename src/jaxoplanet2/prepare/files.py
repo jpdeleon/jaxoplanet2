@@ -50,10 +50,9 @@ def _companion_rows(c: str, p: CompanionPriors, insts: Sequence[str]) -> list[st
         f"{c}_duration,{p.duration:.5f},1,uniform {lo:g} {hi:g},$T_{{14;{c}}}$,d,",
         f"{c}_impact_param,{p.impact_param:.2f},1,uniform 0 {p.impact_param_upper:g},"
         f"$b_{c}$,,",
-        f"{c}_time_transit,{p.time_transit:.6f},1,"
-        f"normal {p.time_transit:.6f} {p.time_transit_err:.6f},$T_{{0;{c}}}$,BJD,",
-        f"{c}_period,{p.period:.6f},1,normal {p.period:.6f} {p.period_err:.6f},"
-        f"$P_{c}$,d,",
+        f"{c}_time_transit,{p.time_transit},1,"
+        f"normal {p.time_transit} {p.time_transit_err},$T_{{0;{c}}}$,BJD,",
+        f"{c}_period,{p.period},1,normal {p.period} {p.period_err},$P_{c}$,d,",
         f"{c}_f_c,0,0,uniform -1 1,$\\sqrt{{e_{c}}} \\cos{{\\omega_{c}}}$,,",
         f"{c}_f_s,0,0,uniform -1 1,$\\sqrt{{e_{c}}} \\sin{{\\omega_{c}}}$,,",
     ]
@@ -245,9 +244,9 @@ def params_star_csv(star: Star) -> str:
             "#R_star,R_star_lerr,R_star_uerr,M_star,M_star_lerr,M_star_uerr,"
             "Teff_star,Teff_star_lerr,Teff_star_uerr",
             "#R_sun,R_sun,R_sun,M_sun,M_sun,M_sun,K,K,K",
-            f"{star.radius:.2f},{star.radius_err:.2f},{star.radius_err:.2f},"
-            f"{star.mass:.2f},{star.mass_err:.2f},{star.mass_err:.2f},"
-            f"{star.teff:.0f},{star.teff_err:.0f},{star.teff_err:.0f}",
+            f"{star.radius},{star.radius_err},{star.radius_err},"
+            f"{star.mass},{star.mass_err},{star.mass_err},"
+            f"{star.teff},{star.teff_err},{star.teff_err}",
         ]
     )
 

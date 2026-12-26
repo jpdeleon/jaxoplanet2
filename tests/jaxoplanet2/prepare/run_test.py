@@ -1,4 +1,5 @@
 import sys
+from dataclasses import replace
 from types import SimpleNamespace
 
 import numpy as np
@@ -8,6 +9,7 @@ pytest.importorskip("lightkurve")
 
 from jaxoplanet2.io.params import load_params  # noqa: E402
 from jaxoplanet2.io.settings import load_settings  # noqa: E402
+from jaxoplanet2.model.external_priors import load_star  # noqa: E402
 from jaxoplanet2.prepare import catalogs  # noqa: E402
 from jaxoplanet2.prepare.errors import PrepareError  # noqa: E402
 from jaxoplanet2.prepare.options import build_parser  # noqa: E402
@@ -69,6 +71,45 @@ def test_toi_builds_a_valid_fit_directory(offline, monkeypatch):
     assert "#dil_tess,0.035000,1,normal 0.035000 0.010000" in text  # CROWDSAP .97,.96
     settings = load_settings(outdir)
     assert settings.t_exp["tess"] == pytest.approx(120 / 86400, rel=1e-3)
+    assert validate(outdir).ok
+
+
+def test_precise_ephemeris_survives_preparation(offline, monkeypatch):
+    period, period_err = 3.123456789, 4e-7
+    epoch, epoch_err = 2457000 + fakes.EPOCH_BTJD + 1.25e-7, 2e-7
+    table = fakes.toi_table().assign(
+        **{
+            "Period (days)": period,
+            "Period (days) err": period_err,
+            "Epoch (BJD)": epoch,
+            "Epoch (BJD) err": epoch_err,
+        }
+    )
+    monkeypatch.setattr(catalogs, "load_tois", lambda update=False: table)
+    outdir = run(_args(offline, "-toi", "6715", "-s", "1", "-e", "120"), _no_prompt)
+
+    params = load_params(outdir)
+    for name, value, error in (
+        ("b_period", period, period_err),
+        ("b_time_transit", epoch, epoch_err),
+    ):
+        param = params[name]
+        assert param.value == param.prior.mean == value
+        assert param.prior.sd == error
+    assert validate(outdir).ok
+
+
+def test_small_stellar_uncertainties_survive_preparation(offline, monkeypatch):
+    star = replace(SUN, radius=0.124, radius_err=0.004, mass=0.098, mass_err=0.004)
+    monkeypatch.setattr(catalogs, "tic_star", lambda tic: star)
+    outdir = run(_args(offline, "-toi", "6715", "-s", "1", "-e", "120"), _no_prompt)
+
+    prepared = load_star(outdir)
+    assert prepared.radius == star.radius
+    assert prepared.radius_err == (star.radius_err, star.radius_err)
+    assert prepared.mass == star.mass
+    assert prepared.mass_err == (star.mass_err, star.mass_err)
+    assert load_settings(outdir).use_host_density_prior
     assert validate(outdir).ok
 
 
@@ -167,9 +208,9 @@ def test_missing_stellar_radius_needs_interactive(offline, monkeypatch):
         run(_args(offline, *args))
     outdir = run(_args(offline, *args, "-i", "-o"), lambda label: "0.9")
     assert "use_host_density_prior,False" in (outdir / "settings.csv").read_text()
-    assert (
-        (outdir / "params_star.csv").read_text().splitlines()[-1].startswith("0.90,0.10")
-    )
+    star = load_star(outdir)
+    assert star.radius == 0.9
+    assert star.radius_err == (0.1, 0.1)
 
 
 def _h5(path, sector=1, pipeline="spoc"):
