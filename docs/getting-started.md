@@ -36,7 +36,8 @@ The template, as written by `jaxoplanet init`:
 ```
 
 allesfitter keys keep their meaning. `mcmc_nwalkers` sets the number of NUTS
-chains and `mcmc_burn_steps` the warmup. Keys starting with `jx_` are
+chains, up to the number of CPU cores and at most 8 (`jx_num_chains` overrides
+this), and `mcmc_burn_steps` the warmup. Keys starting with `jx_` are
 jaxoplanet2-only. Unsupported keys are an error (listed by `validate`), never a
 silent skip; `--allow-unsupported` turns them into warnings.
 
