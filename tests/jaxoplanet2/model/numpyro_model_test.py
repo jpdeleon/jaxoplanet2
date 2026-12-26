@@ -17,6 +17,7 @@ from jaxoplanet2.model.numpyro_model import (
 from jaxoplanet2.model.photometry import flux_model
 from jaxoplanet2.model.rv import rv_model
 from tests.jaxoplanet2.native import native_golden
+from tests.jaxoplanet2.synthetic import TRUTH, make_fit_dir
 
 jax.config.update("jax_enable_x64", True)
 
@@ -115,3 +116,56 @@ def test_gp_baseline_observes_the_residual(tmp_path):
     mu = np.asarray(mean_components(values, fit.settings, data)[0])
     np.testing.assert_allclose(observed, data.y - mu)
     assert distribution.event_shape == (len(data),)
+
+
+@pytest.mark.parametrize("cycles", [300, -300])
+@pytest.mark.parametrize(
+    "period_prior", ["normal 3.2 0.0001", "trunc_normal 3.19 3.21 3.2 0.0001"]
+)
+def test_shifted_uniform_epoch_preserves_the_joint_prior(tmp_path, cycles, period_prior):
+    path = make_fit_dir(tmp_path / "fit", shift_epoch=True)
+    epoch = TRUTH["b_time_transit"] - cycles * TRUTH["b_period"]
+    rows = {
+        "b_time_transit": f"{epoch!r},1,uniform {epoch - 0.01!r} {epoch + 0.01!r}",
+        "b_period": f"3.2,1,{period_prior}",
+    }
+    params = path / "params.csv"
+    params.write_text(
+        "\n".join(
+            f"{name},{rows[name]}" if (name := row.split(",")[0]) in rows else row
+            for row in params.read_text().splitlines()
+        )
+        + "\n"
+    )
+    shifted = load_fit_directory(path)
+    settings = path / "settings.csv"
+    settings.write_text(
+        settings.read_text().replace("shift_epoch,True", "shift_epoch,False")
+    )
+    unshifted = load_fit_directory(path)
+
+    # A two-sigma change in period would have moved this epoch outside the old window.
+    period = 3.2002
+    shifted_point = {**initial_values(shifted), "b_period": period}
+    unshifted_point = {**initial_values(unshifted), "b_period": period}
+    shift = shifted.epoch_shifts["b"]
+    assert abs(shift) >= 299
+    centered = shifted.data_centered_values(shifted_point)
+    assert centered["b_time_transit"] == pytest.approx(
+        epoch + shift * period, rel=0, abs=1e-9
+    )
+
+    actual = log_prob_parts(shifted, shifted_point)
+    expected = log_prob_parts(unshifted, unshifted_point)
+    assert np.isfinite(actual.log_prior)
+    assert actual.log_prior == pytest.approx(expected.log_prior)
+    # Phase arithmetic at BJD-sized epochs differs slightly after shifting.
+    assert actual.log_likelihood == pytest.approx(expected.log_likelihood, rel=2e-8)
+
+    # The same map handles batches of posterior samples saved by both samplers.
+    draws = shifted.data_centered_values(
+        {name: np.array([[value, value]]) for name, value in shifted_point.items()}
+    )
+    np.testing.assert_allclose(
+        draws["b_time_transit"] - shift * draws["b_period"], epoch, atol=1e-9, rtol=0
+    )

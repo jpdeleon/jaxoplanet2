@@ -202,11 +202,14 @@ def _starts(obj: Objective, n: int, rng: np.random.Generator) -> list[np.ndarray
 
 
 def _to_params_frame(fit: FitDirectory, obj: Objective, theta: np.ndarray):
-    """Undo shift_epoch with the optimised period (allesfitter2's convention)."""
+    """Return the optimized values in the reference frame of params.csv."""
     values = dict(zip(obj.fitkeys, theta.tolist(), strict=True))
     for c, n in fit.epoch_shifts.items():
         if n and f"{c}_time_transit" in values:
-            period = values.get(f"{c}_period", fit.params[f"{c}_period"].value)
+            name = f"{c}_period"
+            period = fit.params[name].value
+            if c not in fit.period_dependent_epoch_shifts:
+                period = values.get(name, period)
             values[f"{c}_time_transit"] -= n * period
     return values
 

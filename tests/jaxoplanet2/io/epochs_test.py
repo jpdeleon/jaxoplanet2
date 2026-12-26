@@ -60,9 +60,16 @@ def test_trunc_normal_pair():
 @pytest.mark.parametrize(
     "period_prior", [Normal(3.0, 0.01), TruncNormal(2, 4, 3.0, 0.01)]
 )
-def test_uniform_epoch_with_gaussian_period(period_prior):
-    new = shift_prior(Uniform(9.9, 10.1), period_prior, 2, 3.0)
-    assert new == Uniform(9.9 + 2 * 3.01, 10.1 + 2 * 3.01)
+@pytest.mark.parametrize("n", [2, -2])
+def test_uniform_epoch_with_gaussian_period_uses_the_initial_period(period_prior, n):
+    new = shift_prior(Uniform(9.9, 10.1), period_prior, n, 3.0)
+    assert new == Uniform(9.9 + n * 3.0, 10.1 + n * 3.0)
+
+
+@pytest.mark.parametrize("n", [300, -300])
+def test_shifted_uniform_prior_still_contains_the_epoch(n):
+    new = shift_prior(Uniform(9.99, 10.01), Normal(3.0, 1e-4), n, 3.0)
+    assert new.lower < 10.0 + n * 3.0 < new.upper
 
 
 def test_fixed_period_translates_exactly():

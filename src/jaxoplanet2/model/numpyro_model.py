@@ -80,7 +80,7 @@ def sample_values(fit: FitDirectory) -> dict[str, jax.Array | float]:
 
 def build_model(fit: FitDirectory) -> Callable[[], None]:
     def model() -> None:
-        values = sample_values(fit)
+        values = fit.data_centered_values(sample_values(fit))
         for inst, data in fit.data.items():
             distribution, observed = likelihood_site(values, fit.settings, data, fit.ttv)
             numpyro.sample(OBS_PREFIX + inst, distribution, obs=observed)
@@ -93,6 +93,7 @@ def build_model(fit: FitDirectory) -> Callable[[], None]:
 
 
 def initial_values(fit: FitDirectory) -> dict[str, float]:
+    """Initial values in the model's sample-site coordinates."""
     return {p.name: p.value for p in fit.params.free}
 
 
@@ -108,7 +109,7 @@ class LogProb:
 
 
 def log_prob_parts(fit: FitDirectory, params: Mapping[str, float]) -> LogProb:
-    """Log prior, log likelihood and per-instrument likelihoods at ``params``."""
+    """Decompose the log density at the model's sample-site values."""
     model = handlers.substitute(build_model(fit), data=dict(params))
     trace = handlers.trace(model).get_trace()
     prior, per_inst = 0.0, {}
