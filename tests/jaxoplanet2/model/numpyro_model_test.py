@@ -211,3 +211,16 @@ def test_same_band_light_curves_share_one_pair_of_sample_sites(tmp_path):
     ).per_instrument
     assert changed_noise["tess"] == base["tess"]
     assert not np.isclose(changed_noise["tess_short"], base["tess_short"])
+
+
+def test_shared_band_rejects_leftover_instrument_limb_darkening_rows(tmp_path):
+    path = make_fit_dir(tmp_path / "fit")
+    settings = path / "settings.csv"
+    settings.write_text(settings.read_text() + "host_ld_band_tess,TESS\n")
+
+    report = validate(path)
+
+    assert not report.ok
+    errors = "\n".join(report.errors)
+    assert "missing 'host_ldc_q1_TESS'" in errors
+    assert "'host_ldc_q1_tess' is not supported" in errors

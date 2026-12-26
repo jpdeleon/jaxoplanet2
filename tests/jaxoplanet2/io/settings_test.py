@@ -324,3 +324,10 @@ def test_shared_band_rejects_inconsistent_limb_darkening_settings(row):
 def test_limb_darkening_band_must_fit_a_parameter_name(band):
     with pytest.raises(SettingsError, match="host_ld_band_tess"):
         parse_settings_text(f"inst_phot,tess\nhost_ld_band_tess,{band}\n")
+
+
+def test_limb_darkening_band_of_an_rv_instrument_is_ignored_with_a_warning():
+    text = "inst_phot,tess\ninst_rv,harps\nhost_ld_band_harps,TESS\n"
+    with pytest.warns(UserWarning, match="'harps' is not in inst_phot"):
+        settings = parse_settings_text(text)
+    assert dict(settings.ld_band) == {"tess": "tess"}

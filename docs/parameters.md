@@ -60,11 +60,10 @@ It rewrites `params.csv` in place and keeps the original as `params.csv.orig`.
 
 | Name | Meaning |
 |---|---|
-| `host_ldc_q1_<inst>`, `host_ldc_q2_<inst>` | quadratic limb darkening, Kipping (2013) q1, q2 |
+| `host_ldc_q1_<inst>`, `host_ldc_q2_<inst>` | quadratic limb darkening, Kipping (2013) q1, q2; `<inst>` is the band name if [shared](#sharing-limb-darkening-across-instruments) |
 | `ln_err_flux_<inst>`, `ln_jitter_rv_<inst>` | white noise (with `error_*_<inst>,sample`) |
 | `baseline_*_<inst>` | offsets, polynomials and GP hyperparameters of the baseline set in `settings.csv` |
 | `<c>_ttv_transit_<N>` | per-transit timing offsets (with `fit_ttvs,True`) |
-
 
 ### Sharing limb darkening across instruments
 
