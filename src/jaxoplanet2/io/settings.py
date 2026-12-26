@@ -1,5 +1,6 @@
 """Parse allesfitter's ``settings.csv`` into an immutable :class:`Settings`."""
 
+import math
 import warnings
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -351,7 +352,8 @@ def _build_ns(raw: Mapping[str, str]) -> NsSettings:
     ns = NsSettings(
         nlive=_typed(raw, "ns_nlive", int, None), tol=_typed(raw, "ns_tol", float, None)
     )
-    for key, value in (("ns_nlive", ns.nlive), ("ns_tol", ns.tol)):
-        if value is not None and not value > 0:
-            raise SettingsError(f"settings.csv: {key} must be positive")
+    if ns.nlive is not None and ns.nlive <= 0:
+        raise SettingsError("settings.csv: ns_nlive must be positive")
+    if ns.tol is not None and (not math.isfinite(ns.tol) or ns.tol <= 0):
+        raise SettingsError("settings.csv: ns_tol must be finite and positive")
     return ns

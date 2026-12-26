@@ -269,7 +269,9 @@ def test_nested_sampling_settings():
     assert (defaults.nlive, defaults.tol) == (None, None)
 
 
-@pytest.mark.parametrize("row", ["ns_nlive,lots", "ns_nlive,0", "ns_tol,-1"])
+@pytest.mark.parametrize(
+    "row", ["ns_nlive,lots", "ns_nlive,0", "ns_tol,-1", "ns_tol,1e309", "ns_tol,nan"]
+)
 def test_bad_nested_sampling_settings_fail_with_key_name(row):
     with pytest.raises(SettingsError, match=row.split(",")[0]):
         parse_settings_text(f"inst_phot,tess\n{row}\n")
