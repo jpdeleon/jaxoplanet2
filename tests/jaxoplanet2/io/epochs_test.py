@@ -61,12 +61,9 @@ def test_trunc_normal_pair():
     "period_prior", [Normal(3.0, 0.01), TruncNormal(2, 4, 3.0, 0.01)]
 )
 @pytest.mark.parametrize("n", [2, -2])
-def test_uniform_epoch_with_gaussian_period_widens_symmetrically(period_prior, n):
-    # allesfitter moves both bounds by n * (period + sd) instead, which can
-    # leave the shifted epoch itself outside its prior
+def test_uniform_epoch_with_gaussian_period_uses_the_initial_period(period_prior, n):
     new = shift_prior(Uniform(9.9, 10.1), period_prior, n, 3.0)
-    assert new.lower == pytest.approx(9.9 + n * 3.0 - 0.02)
-    assert new.upper == pytest.approx(10.1 + n * 3.0 + 0.02)
+    assert new == Uniform(9.9 + n * 3.0, 10.1 + n * 3.0)
 
 
 @pytest.mark.parametrize("n", [300, -300])

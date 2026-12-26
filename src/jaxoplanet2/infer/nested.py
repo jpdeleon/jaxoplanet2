@@ -90,7 +90,9 @@ def ns_fit(
     names = [p.name for p in fit.params.free]
     results = sampler._results  # jaxns results; numpyro exposes no public accessor
     result = NestedResult(
-        samples={n: np.asarray(draws[n])[None, :] for n in names},
+        samples=fit.data_centered_values(
+            {n: np.asarray(draws[n])[None, :] for n in names}
+        ),
         log_z=float(results.log_Z_mean),
         log_z_err=float(results.log_Z_uncert),
         wallclock_s=wallclock,

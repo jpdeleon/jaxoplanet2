@@ -1,11 +1,10 @@
 """``shift_epoch``: move each epoch (and its prior) into the middle of the data.
 
-A reference epoch near the data centre decorrelates epoch and period. This is a
-port of allesfitter's ``Basement.change_epoch``, including how it shifts each
-kind of epoch prior by ``N`` periods, with one deliberate difference: for a
-uniform epoch prior with a normal period prior, allesfitter moves both bounds by
-``N (period + sd)``, so the window drifts off the epoch. Here it moves by
-``N period`` and widens by ``|N| sd`` on each side.
+A reference epoch near the data centre follows allesfitter's
+``Basement.change_epoch``. With a uniform epoch prior and a normal or truncated
+normal period prior, the table uses the initial period as its reference. The
+model moves each epoch to the data centre using that draw's period, preserving
+the joint prior from params.csv.
 """
 
 import math
@@ -59,6 +58,14 @@ def _translate(prior: Prior, delta: float) -> Prior:
     )
 
 
+def has_period_dependent_epoch_prior(
+    epoch_prior: Prior | None, period_prior: Prior | None
+) -> bool:
+    return isinstance(epoch_prior, Uniform) and isinstance(
+        period_prior, (Normal, TruncNormal)
+    )
+
+
 def shift_prior(
     epoch_prior: Prior, period_prior: Prior | None, n: int, period: float
 ) -> Prior:
@@ -75,9 +82,8 @@ def shift_prior(
     if isinstance(e, TruncNormal) and isinstance(p, TruncNormal):
         lo, hi = _shift_uniform_bounds(e.lower, e.upper, n, p.lower, p.upper)
         return TruncNormal(lo, hi, e.mean + n * p.mean, math.hypot(e.sd, n * p.sd))
-    if isinstance(e, Uniform) and isinstance(p, (Normal, TruncNormal)):
-        step, margin = n * period, abs(n) * p.sd
-        return Uniform(e.lower + step - margin, e.upper + step + margin)
+    if has_period_dependent_epoch_prior(e, p):
+        return _translate(e, n * period)
     raise EpochShiftError(
         f"shift_epoch cannot combine a {type(e).__name__} epoch prior with a "
         f"{type(p).__name__} period prior (allesfitter cannot either); "
@@ -105,6 +111,8 @@ def shift_epochs(
         if n == 0:
             continue
         prior = epoch.prior
+        if has_period_dependent_epoch_prior(prior, period.prior):
+            new_epoch = epoch.value + n * period.value
         if prior is not None:
             prior = shift_prior(prior, period.prior, n, period.value)
         table = _replace_param(table, replace(epoch, value=new_epoch, prior=prior))

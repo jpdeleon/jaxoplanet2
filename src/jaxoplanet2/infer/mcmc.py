@@ -130,7 +130,7 @@ def mcmc_fit(
     wallclock = time.perf_counter() - t0
 
     names = [p.name for p in fit.params.free]
-    samples = {n: np.asarray(grouped[n]) for n in names}
+    samples = fit.data_centered_values({n: np.asarray(grouped[n]) for n in names})
     diverging = np.asarray(mcmc.get_extra_fields(group_by_chain=True)["diverging"])
     result = McmcResult(
         samples=samples,

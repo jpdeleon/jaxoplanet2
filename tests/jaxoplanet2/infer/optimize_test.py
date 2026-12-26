@@ -63,7 +63,8 @@ def test_rejects_when_it_cannot_beat_the_start(tmp_path):
     assert (fit_dir / "params.csv").read_text() == before
 
 
-def test_shifted_epoch_is_written_back_in_the_original_frame(tmp_path):
+@pytest.mark.parametrize("period_prior", ["uniform 3.1 3.3", "normal 3.2 0.001"])
+def test_shifted_epoch_is_written_back_in_the_original_frame(tmp_path, period_prior):
     start = {"b_time_transit": 2459000.405 - 10 * 3.2}  # data start 10 orbits later
     prior = "b_time_transit,{},1,uniform 2458968.3 2458968.5"
     fit_dir = make_fit_dir(tmp_path / "fit", start=start, shift_epoch=True)
@@ -71,7 +72,7 @@ def test_shifted_epoch_is_written_back_in_the_original_frame(tmp_path):
     text = [
         prior.format(start["b_time_transit"]) + ",t0,,"
         if ln.startswith("b_time_transit")
-        else ln
+        else ln.replace("uniform 3.1 3.3", period_prior)
         for ln in text
     ]
     (fit_dir / "params.csv").write_text("\n".join(text) + "\n")
