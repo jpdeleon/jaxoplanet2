@@ -257,8 +257,11 @@ def optimize(
     t0 = time.perf_counter()
     rng = np.random.default_rng(seed)
     starts = _starts(obj, n_restarts, rng)
-    # one seed per restart, or the global searches would repeat each other
-    runs = [_run_once(obj, method, x0, maxiter, seed + i) for i, x0 in enumerate(starts)]
+    # Give each restart its own seed within SciPy's legacy uint32 range.
+    runs = [
+        _run_once(obj, method, x0, maxiter, (seed + i) % (2**32))
+        for i, x0 in enumerate(starts)
+    ]
     best_x, best_lnp, _ = max(runs, key=lambda r: r[1])
     theta = obj.theta(best_x)
     restart_lnprobs = [float(r[1]) for r in runs]
