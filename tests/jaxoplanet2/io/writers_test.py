@@ -34,3 +34,13 @@ def test_backup_is_made_once(tmp_path):
     (tmp_path / "params.csv").write_text("changed")
     backup_params(tmp_path)
     assert (tmp_path / "params.csv.orig").read_text() == TEXT
+
+
+def test_value_column_is_found_from_the_header(tmp_path):
+    path = tmp_path / "params.csv"
+    path.write_text("#name,fit,bounds,value\nb_rr,1,uniform 0 0.3,0.1 # a note\n")
+    write_param_values(path, {"b_rr": 0.2})
+    assert path.read_text() == (
+        "#name,fit,bounds,value\nb_rr,1,uniform 0 0.3,0.2 # a note\n"
+    )
+    assert load_params(tmp_path)["b_rr"].value == 0.2

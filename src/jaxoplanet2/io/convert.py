@@ -25,6 +25,7 @@ from jaxoplanet2.io.params import (
     ParamTable,
     header_columns,
     load_params,
+    parse_params_text,
 )
 from jaxoplanet2.io.priors import Prior, Uniform
 from jaxoplanet2.io.settings import Settings, load_settings
@@ -63,13 +64,16 @@ def _truth(params: ParamTable, name: str, default: float) -> float | None:
 
 
 def _transit(k, rsuma, cosi, period, *, f_c, f_s) -> tuple[float, float]:
+    if not math.isfinite(rsuma) or rsuma <= 0:
+        raise ConversionError(f"rsuma must be finite and positive, got {rsuma}")
     ecc = f_c**2 + f_s**2
     sin_omega = f_s / math.sqrt(ecc) if ecc > 0 else 1.0
     with jax.enable_x64(True):  # written values must not carry float32 noise
         b, t14 = transit_from_orbit(
             k, (1 + k) / rsuma, math.acos(cosi), period, ecc=ecc, sin_omega=sin_omega
         )
-    return float(b), float(t14)
+    # cos i < 0 mirrors the transit chord: same light curve and RVs, and b >= 0
+    return abs(float(b)), float(t14)
 
 
 def _round(x: float) -> float:
@@ -119,7 +123,7 @@ def _convert_companion(params: ParamTable, c: str) -> tuple[dict, dict, list[str
         name=f"{c}_impact_param",
         value=b,
         fit=cosi.fit,
-        prior=Uniform(0.0, _round(1.0 + max(k_max, get["rr"]))) if cosi.fit else None,
+        prior=Uniform(0.0, 1.0 + max(k_max, get["rr"])) if cosi.fit else None,
         label=f"$b_{{{c}}}$",
         unit="",
         truth=b_truth,
@@ -193,6 +197,8 @@ def convert_params_file(fit_dir: str | Path) -> tuple[str, ...]:
             columns = header
         name = line.split(",", 1)[0].strip()
         out.append(_row(new_rows[name], columns) if name in new_rows else line)
+    converted = "\n".join(out) + "\n"
+    parse_params_text(converted)
     backup_params(fit_dir)
-    path.write_text("\n".join(out) + "\n")
+    path.write_text(converted)
     return conversion.notes
