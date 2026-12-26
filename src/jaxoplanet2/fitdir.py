@@ -2,11 +2,12 @@
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from functools import cached_property
 from pathlib import Path
 from types import MappingProxyType
 
 from jaxoplanet2.io.data import Dataset, load_datasets
-from jaxoplanet2.io.epochs import shift_epochs
+from jaxoplanet2.io.epochs import has_period_dependent_epoch_prior, shift_epochs
 from jaxoplanet2.io.params import ParamTable, load_params
 from jaxoplanet2.io.settings import Settings, load_settings
 from jaxoplanet2.model.external_priors import (
@@ -31,6 +32,31 @@ class FitDirectory:
     # periods each epoch was moved by shift_epoch (allesfitter's change_epoch)
     epoch_shifts: Mapping[str, int] = field(default_factory=dict)
     ttv: Mapping[str, TtvWindows] = field(default_factory=dict)
+
+    @cached_property
+    def period_dependent_epoch_shifts(self) -> Mapping[str, int]:
+        """Companions whose epoch uses a prior translated by the initial period."""
+        return MappingProxyType(
+            {
+                c: n
+                for c, n in self.epoch_shifts.items()
+                if n
+                and has_period_dependent_epoch_prior(
+                    self.params[f"{c}_time_transit"].prior,
+                    self.params[f"{c}_period"].prior,
+                )
+            }
+        )
+
+    def data_centered_values(self, values: dict) -> dict:
+        """Move each draw's epoch from the prior frame to the data frame."""
+        centered = values.copy()
+        for c, n in self.period_dependent_epoch_shifts.items():
+            epoch, period = f"{c}_time_transit", f"{c}_period"
+            centered[epoch] = values[epoch] + n * (
+                values[period] - self.params[period].value
+            )
+        return centered
 
     @property
     def results(self) -> Path:

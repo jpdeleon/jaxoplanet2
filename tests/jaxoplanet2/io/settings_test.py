@@ -254,3 +254,36 @@ def test_load_settings_reads_template(tmp_path):
 def test_load_settings_missing_file(tmp_path):
     with pytest.raises(FileNotFoundError, match="settings.csv"):
         load_settings(tmp_path)
+
+
+def test_instrument_cannot_be_both_phot_and_rv():
+    # there is one <inst>.csv, so one of the two would be dropped silently
+    with pytest.raises(SettingsError, match="tess"):
+        parse_settings_text("inst_phot,tess\ninst_rv,harps tess\n")
+
+
+def test_nested_sampling_settings():
+    s = parse_settings_text("inst_phot,tess\nns_nlive,500\nns_tol,0.01\n")
+    assert (s.ns.nlive, s.ns.tol) == (500, 0.01)
+    defaults = parse_settings_text("inst_phot,tess\nns_nlive,none\n").ns
+    assert (defaults.nlive, defaults.tol) == (None, None)
+
+
+@pytest.mark.parametrize(
+    "row", ["ns_nlive,lots", "ns_nlive,0", "ns_tol,-1", "ns_tol,1e309", "ns_tol,nan"]
+)
+def test_bad_nested_sampling_settings_fail_with_key_name(row):
+    with pytest.raises(SettingsError, match=row.split(",")[0]):
+        parse_settings_text(f"inst_phot,tess\n{row}\n")
+
+
+def test_jx_optimizer_is_not_silently_accepted():
+    with pytest.raises(UnsupportedSettingsError, match="jx_optimizer"):
+        parse_settings_text("inst_phot,tess\njx_optimizer,lbfgs\n")
+
+
+def test_allowed_unsupported_baseline_falls_back_to_none():
+    text = "inst_phot,tess\nbaseline_flux_tess,hybrid_spline\n"
+    with pytest.warns(UserWarning, match="hybrid_spline"):
+        s = parse_settings_text(text, allow_unsupported=True)
+    assert s.baseline[("flux", "tess")] == "none"

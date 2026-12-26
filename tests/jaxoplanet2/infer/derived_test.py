@@ -87,3 +87,18 @@ def test_star_uncertainties_propagate():
     d = derive(draws(**BASE), SETTINGS, star=star, seed=1)
     spread = d["b_R_companion_earth"].values.std()
     assert spread == pytest.approx(0.1 * 109.08 * 0.1, rel=0.05)
+
+
+def test_rv_only_companion_has_no_transit_geometry():
+    s = parse_settings_text("companions_rv,c\ninst_rv,h\n")
+    star = Star(1.0, (0.0, 0.0), 1.0, (0.0, 0.0), teff=5772.0)
+    samples = {
+        "c_period": np.full(N, 3.0),
+        "c_time_transit": np.zeros(N),
+        "c_K": np.full(N, 0.1),
+    }
+    d = derive(samples, s, star=star)
+    # only the orbit's shape and the minimum mass are measured
+    assert set(d) == {"c_e", "c_w", "c_M_companion_earth", "c_M_companion_jup"}
+    assert "sin i" in d["c_M_companion_jup"].label
+    assert d["c_M_companion_jup"].values[0] == pytest.approx(0.72, rel=0.02)

@@ -5,8 +5,15 @@ import pytest
 from typer.testing import CliRunner
 
 from jaxoplanet2.cli import app
-from jaxoplanet2.infer.optimize import OptimizeError, optimize
+from jaxoplanet2.infer.optimize import (
+    OPTIMIZED_PARAMS_FILE,
+    SAVE_FILE,
+    OptimizeError,
+    clip_rounding,
+    optimize,
+)
 from jaxoplanet2.io.params import load_params
+from jaxoplanet2.io.priors import Uniform
 from tests.jaxoplanet2.synthetic import TRUTH, make_fit_dir
 
 runner = CliRunner()
@@ -63,7 +70,8 @@ def test_rejects_when_it_cannot_beat_the_start(tmp_path):
     assert (fit_dir / "params.csv").read_text() == before
 
 
-def test_shifted_epoch_is_written_back_in_the_original_frame(tmp_path):
+@pytest.mark.parametrize("period_prior", ["uniform 3.1 3.3", "normal 3.2 0.001"])
+def test_shifted_epoch_is_written_back_in_the_original_frame(tmp_path, period_prior):
     start = {"b_time_transit": 2459000.405 - 10 * 3.2}  # data start 10 orbits later
     prior = "b_time_transit,{},1,uniform 2458968.3 2458968.5"
     fit_dir = make_fit_dir(tmp_path / "fit", start=start, shift_epoch=True)
@@ -71,7 +79,7 @@ def test_shifted_epoch_is_written_back_in_the_original_frame(tmp_path):
     text = [
         prior.format(start["b_time_transit"]) + ",t0,,"
         if ln.startswith("b_time_transit")
-        else ln
+        else ln.replace("uniform 3.1 3.3", period_prior)
         for ln in text
     ]
     (fit_dir / "params.csv").write_text("\n".join(text) + "\n")
@@ -117,3 +125,38 @@ def test_cli_optimize(fit_dir):
     assert result.exit_code == 0, result.output
     assert "accepted" in result.output
     assert (fit_dir / "results" / "initial_guess_tess.pdf").exists()
+
+
+def test_epoch_outside_its_params_csv_bounds_is_rejected(tmp_path):
+    # the reference epoch lies 300 orbits before the data; its prior is tighter
+    # than the drift that the period prior allows over those orbits
+    fit_dir = make_fit_dir(tmp_path / "fit", start=START, shift_epoch=True)
+    epoch = TRUTH["b_time_transit"] - 300 * TRUTH["b_period"]
+    rows = {
+        "b_time_transit": f"{epoch!r},1,uniform {epoch - 1e-3!r} {epoch + 1e-3!r}",
+        "b_period": "3.2,1,uniform 3.199 3.201",
+    }
+    path = fit_dir / "params.csv"
+    lines = [
+        f"{name},{rows[name]},,," if (name := ln.split(",")[0]) in rows else ln
+        for ln in path.read_text().splitlines()
+    ]
+    path.write_text("\n".join(lines) + "\n")
+    before = path.read_text()
+
+    result = optimize(fit_dir, quiet=True, skip_bounds_check=True)
+
+    assert not result.accepted
+    assert "b_time_transit" in result.reject_reason
+    assert "shift_epoch" in result.reject_reason
+    assert path.read_text() == before
+    assert (fit_dir / "results" / SAVE_FILE).exists()
+    assert not (fit_dir / "results" / OPTIMIZED_PARAMS_FILE).exists()
+
+
+def test_values_a_rounding_error_past_a_bound_are_clipped():
+    prior = Uniform(0.0, 1.0)
+    assert clip_rounding(-1e-12, prior) == 0.0
+    assert clip_rounding(1.0 + 1e-12, prior) == 1.0
+    assert clip_rounding(0.5, prior) == 0.5
+    assert clip_rounding(1.1, prior) == 1.1  # a real excess is left to the gate

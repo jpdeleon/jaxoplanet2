@@ -2,9 +2,9 @@
 
 allesfitter's emcee settings map onto NUTS as follows (see issue #1):
 
-- ``mcmc_nwalkers`` -> number of chains, capped by the available devices but
-  at least two (override with ``jx_num_chains``); NUTS needs far fewer chains
-  than emcee needs walkers.
+- ``mcmc_nwalkers`` -> number of chains, capped by the available devices and by
+  ``MAX_DEFAULT_CHAINS`` but at least two (override with ``jx_num_chains``); NUTS
+  needs far fewer chains than emcee needs walkers.
 - ``mcmc_burn_steps`` -> warmup, ``mcmc_total_steps - mcmc_burn_steps`` ->
   samples per chain, ``mcmc_thin_by`` -> thinning.
 
@@ -38,6 +38,8 @@ META_KEY = "__meta__"
 DIVERGING_KEY = "__diverging__"
 R_HAT_WARN = 1.01
 MIN_CHAINS = 2
+# allesfitter's default of 100 walkers would start 100 chains on a 100-core host
+MAX_DEFAULT_CHAINS = 8
 
 
 class McmcError(ValueError):
@@ -69,7 +71,8 @@ class RunConfig:
 def run_config(settings: Settings, device_count: int) -> RunConfig:
     mcmc, jx = settings.mcmc, settings.jx
     # at least two chains, so r_hat can compare them, even on a single device
-    chains = jx.num_chains or min(mcmc.nwalkers, max(device_count, MIN_CHAINS))
+    cap = min(max(device_count, MIN_CHAINS), MAX_DEFAULT_CHAINS)
+    chains = jx.num_chains or min(mcmc.nwalkers, cap)
     return RunConfig(
         num_chains=chains,
         num_warmup=mcmc.num_warmup,
@@ -130,7 +133,7 @@ def mcmc_fit(
     wallclock = time.perf_counter() - t0
 
     names = [p.name for p in fit.params.free]
-    samples = {n: np.asarray(grouped[n]) for n in names}
+    samples = fit.data_centered_values({n: np.asarray(grouped[n]) for n in names})
     diverging = np.asarray(mcmc.get_extra_fields(group_by_chain=True)["diverging"])
     result = McmcResult(
         samples=samples,

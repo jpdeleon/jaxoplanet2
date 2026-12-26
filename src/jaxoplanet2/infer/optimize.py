@@ -24,7 +24,7 @@ from scipy import optimize as scipy_optimize
 
 from jaxoplanet2._jax import configure_jax
 from jaxoplanet2.fitdir import FitDirectory, load_fit_directory
-from jaxoplanet2.io.params import PARAMS_FILE
+from jaxoplanet2.io.params import PARAMS_FILE, ParamTable, load_params
 from jaxoplanet2.io.priors import LogUniform, Normal, Prior, TruncNormal, Uniform
 from jaxoplanet2.io.writers import backup_params, write_param_values
 from jaxoplanet2.model.numpyro_model import build_model
@@ -36,6 +36,7 @@ GLOBAL_METHODS = ("differential_evolution", "dual_annealing")
 NORMAL_SIGMA_CLIP = 5.0
 BOUND_MARGIN = 1e-4  # fraction of the prior width counted as "on the bound"
 RESTART_JITTER = 0.5  # in units of each parameter's prior scale
+ROUNDING = 1e-6  # fraction of the prior width treated as floating-point noise
 REJECTED = 1e300  # objective value for points with a non-finite posterior
 SAVE_FILE = "optimize_save.json"
 OPTIMIZED_PARAMS_FILE = "params_optimized.csv"
@@ -175,10 +176,8 @@ def _run_once(obj: Objective, method: str, x0: np.ndarray, maxiter: int | None, 
     if method in GLOBAL_METHODS:
         bounds = obj.x_bounds(clip=True)
         search = getattr(scipy_optimize, method)
-        kwargs = {"seed": seed, "maxiter": maxiter or 1000}
-        if method == "differential_evolution":
-            kwargs["x0"] = np.clip(x0, *np.array(bounds).T)
-        res = search(obj.negative, bounds, **kwargs)
+        x0 = np.clip(x0, *np.array(bounds).T)
+        res = search(obj.negative, bounds, seed=seed, maxiter=maxiter or 1000, x0=x0)
         x0 = res.x
         method = "L-BFGS-B"  # refine the global optimum with gradients
     jac = method in GRADIENT_METHODS
@@ -203,13 +202,45 @@ def _starts(obj: Objective, n: int, rng: np.random.Generator) -> list[np.ndarray
 
 
 def _to_params_frame(fit: FitDirectory, obj: Objective, theta: np.ndarray):
-    """Undo shift_epoch with the optimised period (allesfitter2's convention)."""
+    """Return the optimized values in the reference frame of params.csv."""
     values = dict(zip(obj.fitkeys, theta.tolist(), strict=True))
     for c, n in fit.epoch_shifts.items():
         if n and f"{c}_time_transit" in values:
-            period = values.get(f"{c}_period", fit.params[f"{c}_period"].value)
+            name = f"{c}_period"
+            period = fit.params[name].value
+            if c not in fit.period_dependent_epoch_shifts:
+                period = values.get(name, period)
             values[f"{c}_time_transit"] -= n * period
     return values
+
+
+def clip_rounding(value: float, prior: Prior | None) -> float:
+    """``value``, moved onto the prior's bound if it is past it by rounding only."""
+    if prior is None or isinstance(prior, Normal):
+        return value
+    lo, hi = prior.support
+    clipped = min(max(value, lo), hi)
+    return clipped if abs(value - clipped) <= ROUNDING * (hi - lo) else value
+
+
+def _outside_file_bounds(params: ParamTable, values: dict[str, float]) -> str:
+    """Why params.csv could not be loaded again with ``values``; empty if it can.
+
+    The optimum obeys the shifted epoch priors, which are wider than those in the
+    file: back at the reference epoch it may fall outside the latter.
+    """
+    outside = [
+        name
+        for name, value in values.items()
+        if (prior := params[name].prior) is not None
+        and not prior.support[0] <= value <= prior.support[1]
+    ]
+    if not outside:
+        return ""
+    return (
+        f"optimum outside the params.csv bounds: {', '.join(outside)}; widen them, "
+        "or give an epoch near the data so that shift_epoch moves it less"
+    )
 
 
 def _gate(
@@ -259,10 +290,19 @@ def optimize(
     t0 = time.perf_counter()
     rng = np.random.default_rng(seed)
     starts = _starts(obj, n_restarts, rng)
-    runs = [_run_once(obj, method, x0, maxiter, seed) for x0 in starts]
+    # Give each restart its own seed within SciPy's legacy uint32 range.
+    runs = [
+        _run_once(obj, method, x0, maxiter, (seed + i) % (2**32))
+        for i, x0 in enumerate(starts)
+    ]
     best_x, best_lnp, _ = max(runs, key=lambda r: r[1])
     theta = obj.theta(best_x)
     restart_lnprobs = [float(r[1]) for r in runs]
+    raw = load_params(fit.path)
+    values = {
+        name: clip_rounding(value, raw[name].prior)
+        for name, value in _to_params_frame(fit, obj, theta).items()
+    }
     reject = _gate(
         obj,
         lnp0,
@@ -273,7 +313,8 @@ def optimize(
         consistency=consistency_threshold,
         check_bounds=not skip_bounds_check,
     )
-    values = _to_params_frame(fit, obj, theta)
+    file_bounds_error = _outside_file_bounds(raw, values)
+    reject = reject or file_bounds_error
 
     result = OptimizeResult(
         method=method,
@@ -292,18 +333,21 @@ def optimize(
         reject_reason=reject,
         bounds=[list(p.support) for p in obj.priors],
     )
-    _save(fit, result, values, update_params)
+    _save(fit, result, values, update_params, write_optimized=not file_bounds_error)
     if not quiet:
         _report(result)
     return result
 
 
-def _save(fit: FitDirectory, result: OptimizeResult, values, update_params) -> None:
+def _save(
+    fit: FitDirectory, result: OptimizeResult, values, update_params, *, write_optimized
+) -> None:
     fit.results.mkdir(parents=True, exist_ok=True)
     (fit.results / SAVE_FILE).write_text(json.dumps(asdict(result), indent=2))
-    optimized = fit.results / OPTIMIZED_PARAMS_FILE
-    shutil.copy2(fit.path / PARAMS_FILE, optimized)
-    write_param_values(optimized, values)
+    if write_optimized:
+        optimized = fit.results / OPTIMIZED_PARAMS_FILE
+        shutil.copy2(fit.path / PARAMS_FILE, optimized)
+        write_param_values(optimized, values)
     if result.accepted and update_params:
         backup_params(fit.path)
         write_param_values(fit.path / PARAMS_FILE, values)

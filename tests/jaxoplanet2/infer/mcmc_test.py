@@ -4,6 +4,7 @@ from typer.testing import CliRunner
 
 from jaxoplanet2.cli import app
 from jaxoplanet2.infer.mcmc import (
+    MAX_DEFAULT_CHAINS,
     load_samples,
     mcmc_fit,
     run_config,
@@ -27,6 +28,17 @@ def test_nwalkers_become_chains_capped_by_devices():
     cfg = run_config(settings("mcmc_nwalkers,100\n"), device_count=8)
     assert cfg.num_chains == 8
     assert cfg.chain_method == "parallel"
+
+
+def test_default_chain_count_does_not_grow_with_the_machine():
+    cfg = run_config(settings("mcmc_nwalkers,100\n"), device_count=100)
+    assert cfg.num_chains == MAX_DEFAULT_CHAINS
+    assert cfg.chain_method == "parallel"
+
+
+def test_jx_num_chains_overrides_the_cap():
+    cfg = run_config(settings("jx_num_chains,20\n"), device_count=100)
+    assert cfg.num_chains == 20
 
 
 def test_at_least_two_chains_on_a_single_device():

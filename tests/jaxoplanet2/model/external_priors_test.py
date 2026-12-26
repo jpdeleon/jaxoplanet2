@@ -112,3 +112,9 @@ def test_no_transit_geometry_gives_minus_infinity():
     assert external_log_prior(grazing_beyond, SETTINGS, None, None) == -np.inf
     too_long = {**TOI1448_VALUES, "b_duration": 0.6 * TOI1448_VALUES["b_period"]}
     assert external_log_prior(too_long, SETTINGS, None, None) == -np.inf
+
+
+def test_empty_star_file_is_a_clear_error(tmp_path):
+    (tmp_path / "params_star.csv").write_text("\n")
+    with pytest.raises(ValueError, match="empty"):
+        load_star(tmp_path)

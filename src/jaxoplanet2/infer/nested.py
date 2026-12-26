@@ -45,21 +45,22 @@ class NestedResult:
 
 def sampler_kwargs(fit: FitDirectory) -> tuple[dict, dict]:
     """(jaxns constructor kwargs, termination kwargs) from settings.csv."""
-    raw = fit.settings.raw
+    ns = fit.settings.ns
     constructor, termination = {}, {}
-    if raw.get("ns_nlive"):
-        constructor["num_live_points"] = int(raw["ns_nlive"])
-    if raw.get("ns_tol"):
-        termination["dlogZ"] = float(raw["ns_tol"])
+    if ns.nlive is not None:
+        constructor["num_live_points"] = ns.nlive
+    if ns.tol is not None:
+        termination["dlogZ"] = ns.tol
     return constructor, termination
 
 
 def _nested_sampler():
     try:
         from numpyro.contrib.nested_sampling import NestedSampler
-    except ImportError as e:  # jaxns missing
+    except ImportError as e:  # jaxns missing, or too new for numpyro
         raise NestedError(
-            'nested sampling needs jaxns: pip install "jaxoplanet2[ns]"'
+            'nested sampling needs a compatible jaxns: pip install "jaxoplanet2[ns]" '
+            f"(import failed with: {e})"
         ) from e
     return NestedSampler
 
@@ -89,7 +90,9 @@ def ns_fit(
     names = [p.name for p in fit.params.free]
     results = sampler._results  # jaxns results; numpyro exposes no public accessor
     result = NestedResult(
-        samples={n: np.asarray(draws[n])[None, :] for n in names},
+        samples=fit.data_centered_values(
+            {n: np.asarray(draws[n])[None, :] for n in names}
+        ),
         log_z=float(results.log_Z_mean),
         log_z_err=float(results.log_Z_uncert),
         wallclock_s=wallclock,
