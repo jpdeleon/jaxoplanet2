@@ -64,3 +64,31 @@ It rewrites `params.csv` in place and keeps the original as `params.csv.orig`.
 | `ln_err_flux_<inst>`, `ln_jitter_rv_<inst>` | white noise (with `error_*_<inst>,sample`) |
 | `baseline_*_<inst>` | offsets, polynomials and GP hyperparameters of the baseline set in `settings.csv` |
 | `<c>_ttv_transit_<N>` | per-transit timing offsets (with `fit_ttvs,True`) |
+
+
+### Sharing limb darkening across instruments
+
+By default, each photometric instrument uses its own limb-darkening parameters.
+To share one set between instruments in the same band, assign them the same
+`host_ld_band_<inst>` value in `settings.csv`.
+
+```csv
+inst_phot,tess_20s tess_120s
+host_ld_band_tess_20s,TESS
+host_ld_band_tess_120s,TESS
+```
+
+For the default quadratic law in Kipping's q-space, put one pair of rows in
+`params.csv` using the band name as the suffix. Replace any existing
+instrument-specific limb-darkening rows for these two instruments.
+
+```csv
+#name,value,fit,bounds
+host_ldc_q1_TESS,0.4,1,uniform 0 1
+host_ldc_q2_TESS,0.3,1,uniform 0 1
+```
+
+Band names are case-sensitive. Instruments sharing a band must use the same
+`host_ld_law_<inst>` and `host_ld_space_<inst>`. The same naming rule applies to
+u-space or a linear law. Keep the separate data files, noise, baseline, dilution,
+and exposure settings for each instrument.

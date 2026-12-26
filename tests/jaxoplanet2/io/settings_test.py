@@ -287,3 +287,40 @@ def test_allowed_unsupported_baseline_falls_back_to_none():
     with pytest.warns(UserWarning, match="hybrid_spline"):
         s = parse_settings_text(text, allow_unsupported=True)
     assert s.baseline[("flux", "tess")] == "none"
+
+
+@pytest.mark.parametrize(
+    ("other", "expected"),
+    [
+        ("", ("host_ldc_q1_TESS", "host_ldc_q2_TESS")),
+        ("host_ld_law_a,LIN\nhost_ld_law_b,lin\n", ("host_ldc_q1_TESS",)),
+        (
+            "host_ld_space_a,U\nhost_ld_space_b,u\n",
+            ("host_ldc_u1_TESS", "host_ldc_u2_TESS"),
+        ),
+        ("host_ld_law_a,none\nhost_ld_law_b,none\n", ()),
+    ],
+)
+def test_instruments_use_the_same_limb_darkening_parameter_names(other, expected):
+    settings = parse_settings_text(
+        "inst_phot,a b independent\nhost_ld_band_a,TESS\nhost_ld_band_b,TESS\n" + other
+    )
+    assert settings.ld_param_names("a") == settings.ld_param_names("b") == expected
+    assert settings.ld_param_names("independent") == (
+        "host_ldc_q1_independent",
+        "host_ldc_q2_independent",
+    )
+
+
+@pytest.mark.parametrize("row", ["host_ld_law_b,lin", "host_ld_space_b,u"])
+def test_shared_band_rejects_inconsistent_limb_darkening_settings(row):
+    with pytest.raises(SettingsError, match="share limb-darkening band 'tess'"):
+        parse_settings_text(
+            f"inst_phot,a b\nhost_ld_band_a,tess\nhost_ld_band_b,tess\n{row}\n"
+        )
+
+
+@pytest.mark.parametrize("band", ["tess wide", "tess,wide"])
+def test_limb_darkening_band_must_fit_a_parameter_name(band):
+    with pytest.raises(SettingsError, match="host_ld_band_tess"):
+        parse_settings_text(f"inst_phot,tess\nhost_ld_band_tess,{band}\n")

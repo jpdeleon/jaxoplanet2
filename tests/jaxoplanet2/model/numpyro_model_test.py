@@ -1,3 +1,5 @@
+import shutil
+
 import jax
 import numpy as np
 import pytest
@@ -16,6 +18,7 @@ from jaxoplanet2.model.numpyro_model import (
 )
 from jaxoplanet2.model.photometry import flux_model
 from jaxoplanet2.model.rv import rv_model
+from jaxoplanet2.validate import validate
 from tests.jaxoplanet2.native import native_golden
 from tests.jaxoplanet2.synthetic import TRUTH, make_fit_dir
 
@@ -86,8 +89,6 @@ def test_log_density_is_differentiable(fit):
 
 
 def test_sample_offset_baseline_shifts_the_mean(tmp_path):
-    import shutil
-
     shutil.copytree(GOLDEN / "circular_batman", tmp_path / "fit")
     settings = tmp_path / "fit" / "settings.csv"
     settings.write_text(
@@ -169,3 +170,44 @@ def test_shifted_uniform_epoch_preserves_the_joint_prior(tmp_path, cycles, perio
     np.testing.assert_allclose(
         draws["b_time_transit"] - shift * draws["b_period"], epoch, atol=1e-9, rtol=0
     )
+
+
+def test_same_band_light_curves_share_one_pair_of_sample_sites(tmp_path):
+    path = make_fit_dir(tmp_path / "fit")
+    shutil.copyfile(path / "tess.csv", path / "tess_short.csv")
+    settings = path / "settings.csv"
+    settings.write_text(
+        settings.read_text().replace(
+            "inst_phot,tess\n",
+            "inst_phot,tess tess_short\nhost_ld_band_tess,TESS\n"
+            "host_ld_band_tess_short,TESS\n",
+        )
+    )
+    params = path / "params.csv"
+    params.write_text(
+        params.read_text()
+        .replace("host_ldc_q1_tess", "host_ldc_q1_TESS")
+        .replace("host_ldc_q2_tess", "host_ldc_q2_TESS")
+        + "ln_err_flux_tess_short,-7,1,uniform -15 0\n"
+    )
+
+    report = validate(path)
+    assert report.ok, report.errors
+    fit = load_fit_directory(path)
+    initial = initial_values(fit)
+    trace = handlers.trace(
+        handlers.substitute(build_model(fit), data=initial)
+    ).get_trace()
+    ld_sites = {name for name in trace if name.startswith("host_ldc_")}
+    assert ld_sites == {"host_ldc_q1_TESS", "host_ldc_q2_TESS"}
+
+    base = log_prob_parts(fit, initial).per_instrument
+    changed_ld = log_prob_parts(fit, {**initial, "host_ldc_q1_TESS": 0.6}).per_instrument
+    for inst in ("tess", "tess_short"):
+        assert not np.isclose(base[inst], changed_ld[inst])
+
+    changed_noise = log_prob_parts(
+        fit, {**initial, "ln_err_flux_tess_short": -6}
+    ).per_instrument
+    assert changed_noise["tess"] == base["tess"]
+    assert not np.isclose(changed_noise["tess_short"], base["tess_short"])
