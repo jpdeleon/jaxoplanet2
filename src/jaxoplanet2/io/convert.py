@@ -25,6 +25,7 @@ from jaxoplanet2.io.params import (
     ParamTable,
     header_columns,
     load_params,
+    parse_params_text,
 )
 from jaxoplanet2.io.priors import Prior, Uniform
 from jaxoplanet2.io.settings import Settings, load_settings
@@ -63,6 +64,8 @@ def _truth(params: ParamTable, name: str, default: float) -> float | None:
 
 
 def _transit(k, rsuma, cosi, period, *, f_c, f_s) -> tuple[float, float]:
+    if not math.isfinite(rsuma) or rsuma <= 0:
+        raise ConversionError(f"rsuma must be finite and positive, got {rsuma}")
     ecc = f_c**2 + f_s**2
     sin_omega = f_s / math.sqrt(ecc) if ecc > 0 else 1.0
     with jax.enable_x64(True):  # written values must not carry float32 noise
@@ -88,8 +91,6 @@ def _convert_companion(params: ParamTable, c: str) -> tuple[dict, dict, list[str
     get = {n: _value(params, f"{c}_{n}", d) for n, d in
            (("rr", 0.0), ("period", math.nan), ("f_c", 0.0), ("f_s", 0.0))}  # fmt: skip
     rsuma, cosi = params[f"{c}_rsuma"], params[f"{c}_cosi"]
-    if not rsuma.value > 0:
-        raise ConversionError(f"{c}: rsuma must be positive, got {rsuma.value}")
     b, t14 = _transit(
         get["rr"], rsuma.value, cosi.value, get["period"], f_c=get["f_c"], f_s=get["f_s"]
     )
@@ -122,7 +123,7 @@ def _convert_companion(params: ParamTable, c: str) -> tuple[dict, dict, list[str
         name=f"{c}_impact_param",
         value=b,
         fit=cosi.fit,
-        prior=Uniform(0.0, _round(1.0 + max(k_max, get["rr"]))) if cosi.fit else None,
+        prior=Uniform(0.0, 1.0 + max(k_max, get["rr"])) if cosi.fit else None,
         label=f"$b_{{{c}}}$",
         unit="",
         truth=b_truth,
@@ -196,6 +197,8 @@ def convert_params_file(fit_dir: str | Path) -> tuple[str, ...]:
             columns = header
         name = line.split(",", 1)[0].strip()
         out.append(_row(new_rows[name], columns) if name in new_rows else line)
+    converted = "\n".join(out) + "\n"
+    parse_params_text(converted)
     backup_params(fit_dir)
-    path.write_text("\n".join(out) + "\n")
+    path.write_text(converted)
     return conversion.notes

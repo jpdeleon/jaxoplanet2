@@ -92,6 +92,20 @@ def test_conversion_is_float64_even_with_x64_disabled(fit_dir):
     assert duration == pytest.approx(from_allesfitter(LEGACY)["b_duration"], rel=1e-12)
 
 
+def test_grazing_transit_converts_with_an_impact_prior_containing_the_value(fit_dir):
+    path = fit_dir / "params.csv"
+    path.write_text(
+        "#name,value,fit,bounds\nb_rr,0.12346,0,\n"
+        "b_rsuma,0.12,0,\nb_cosi,-0.11999786374,1,uniform -0.15 0.15\n"
+        "b_epoch,2459000.3,0,\nb_period,4,0,\n"
+    )
+    result = runner.invoke(app, ["convert-params", str(fit_dir)])
+    assert result.exit_code == 0, result.output
+    impact = load_params(fit_dir)["b_impact_param"]
+    assert impact.value == pytest.approx(1.12344)
+    assert impact.value < impact.prior.upper
+
+
 def test_negative_cosi_converts_to_the_mirrored_transit(fit_dir):
     path = fit_dir / "params.csv"
     path.write_text(
@@ -107,11 +121,13 @@ def test_negative_cosi_converts_to_the_mirrored_transit(fit_dir):
     )
 
 
-def test_non_positive_rsuma_is_an_error(fit_dir):
+@pytest.mark.parametrize(("value", "truth"), [(0, 0.12), (0.12, 0)])
+def test_non_positive_rsuma_is_an_error(fit_dir, value, truth):
     path = fit_dir / "params.csv"
     path.write_text(
-        "#name,value,fit,bounds\nb_rr,0.1,0,\nb_rsuma,0,0,\nb_cosi,0,0,\n"
-        "b_epoch,2459000.3,0,\nb_period,4,0,\n"
+        "#name,value,fit,bounds,truth\nb_rr,0.1,0,,0.1\n"
+        f"b_rsuma,{value},0,,{truth}\nb_cosi,0,0,,0\n"
+        "b_epoch,2459000.3,0,,2459000.3\nb_period,4,0,,4\n"
     )
     before = path.read_text()
     result = runner.invoke(app, ["convert-params", str(fit_dir)])

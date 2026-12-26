@@ -5,7 +5,13 @@ import pytest
 from typer.testing import CliRunner
 
 from jaxoplanet2.cli import app
-from jaxoplanet2.infer.optimize import OptimizeError, clip_rounding, optimize
+from jaxoplanet2.infer.optimize import (
+    OPTIMIZED_PARAMS_FILE,
+    SAVE_FILE,
+    OptimizeError,
+    clip_rounding,
+    optimize,
+)
 from jaxoplanet2.io.params import load_params
 from jaxoplanet2.io.priors import Uniform
 from tests.jaxoplanet2.synthetic import TRUTH, make_fit_dir
@@ -143,6 +149,8 @@ def test_epoch_outside_its_params_csv_bounds_is_rejected(tmp_path):
     assert "b_time_transit" in result.reject_reason
     assert "shift_epoch" in result.reject_reason
     assert path.read_text() == before
+    assert (fit_dir / "results" / SAVE_FILE).exists()
+    assert not (fit_dir / "results" / OPTIMIZED_PARAMS_FILE).exists()
 
 
 def test_values_a_rounding_error_past_a_bound_are_clipped():

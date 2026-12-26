@@ -308,7 +308,8 @@ def optimize(
         consistency=consistency_threshold,
         check_bounds=not skip_bounds_check,
     )
-    reject = reject or _outside_file_bounds(raw, values)
+    file_bounds_error = _outside_file_bounds(raw, values)
+    reject = reject or file_bounds_error
 
     result = OptimizeResult(
         method=method,
@@ -327,18 +328,21 @@ def optimize(
         reject_reason=reject,
         bounds=[list(p.support) for p in obj.priors],
     )
-    _save(fit, result, values, update_params)
+    _save(fit, result, values, update_params, write_optimized=not file_bounds_error)
     if not quiet:
         _report(result)
     return result
 
 
-def _save(fit: FitDirectory, result: OptimizeResult, values, update_params) -> None:
+def _save(
+    fit: FitDirectory, result: OptimizeResult, values, update_params, *, write_optimized
+) -> None:
     fit.results.mkdir(parents=True, exist_ok=True)
     (fit.results / SAVE_FILE).write_text(json.dumps(asdict(result), indent=2))
-    optimized = fit.results / OPTIMIZED_PARAMS_FILE
-    shutil.copy2(fit.path / PARAMS_FILE, optimized)
-    write_param_values(optimized, values)
+    if write_optimized:
+        optimized = fit.results / OPTIMIZED_PARAMS_FILE
+        shutil.copy2(fit.path / PARAMS_FILE, optimized)
+        write_param_values(optimized, values)
     if result.accepted and update_params:
         backup_params(fit.path)
         write_param_values(fit.path / PARAMS_FILE, values)
