@@ -57,6 +57,15 @@ test = ["pytest", "pytest-xdist", "exoplanet-core", "batman-package", "radvel", 
 test-math = ["mpmath", "gmpy2"]
 # jaxoplanet2: nested sampling (jaxoplanet ns-fit)
 ns = ["jaxns>=2.6,<3"]  # numpyro's NestedSampler cannot import jaxns 3
+# jaxoplanet2: build a fit directory from TOI/CTOI/TIC/NExSci (jaxoplanet init -toi ...)
+prepare = [
+    "astropy",
+    "astroquery",
+    "h5py",
+    "lightkurve>=2.4",
+    "pandas",
+    "tess-point",
+]
 # jaxoplanet2: documentation site (mkdocs build)
 mkdocs = [
     "mkdocs>=1.6,<2",  # 2.0 drops the plugin system this site uses
@@ -65,6 +74,13 @@ mkdocs = [
     "mkdocs-gen-files>=0.6",
     "mkdocs-literate-nav>=0.6",
 ]
+
+# `uv run jaxoplanet init -toi ...` works in a source checkout without --extra
+[dependency-groups]
+prepare = ["jaxoplanet2[prepare]"]
+
+[tool.uv]
+default-groups = ["prepare"]
 
 [project.scripts]
 jaxoplanet = "jaxoplanet2.cli:main"
